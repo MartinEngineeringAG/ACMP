@@ -5,14 +5,16 @@ publishing the ACMP packages.
 
 ## Prerequisites
 
-- .NET 10 SDK
+- .NET 11 SDK (11.0.101 or later in the 11.0.1xx feature band) and the latest
+  patched .NET 10 SDK for the .NET 10 app host and test runtime
 - Git with the complete repository history and tags
 - PowerShell 7 for the build scripts
-- Windows PowerShell 5.1 when validating Desktop compatibility locally
+- Windows x64 with Windows PowerShell 5.1 for the full module compatibility checks
 
 ## Local build and test
 
-Restore locked dependencies, build the solution, and run the offline tests:
+Both shipped assemblies target .NET Standard 2.0. Restore locked dependencies,
+build the solution, and run the offline tests on .NET 10 and .NET 11:
 
 ```powershell
 dotnet restore .\ACMP.slnx --locked-mode
@@ -20,7 +22,11 @@ dotnet build .\ACMP.slnx --configuration Release --no-restore
 dotnet test .\ACMP.slnx --configuration Release --no-build
 ```
 
-Build and validate the NuGet package:
+When changing dependencies, run `dotnet restore .\ACMP.slnx --force-evaluate`
+and review all changed `packages.lock.json` files, including those in projects
+that reference the updated project. Then repeat the locked restore above.
+
+Build the NuGet package and run a consumer on .NET 10 and .NET 11:
 
 ```powershell
 dotnet pack .\src\ACMP\ACMP.csproj `
@@ -32,11 +38,21 @@ dotnet pack .\src\ACMP\ACMP.csproj `
     -PackageDirectory .\artifacts\nuget
 ```
 
-Build and validate the PowerShell module:
+Build and validate the PowerShell module in the current PowerShell session:
 
 ```powershell
 .\build\Build-PowerShellModule.ps1
 .\build\Test-PowerShellModule.ps1
+```
+
+For the full Windows checks, run the following from PowerShell 7.4 or later.
+`Test-PowerShellCore.ps1` downloads the pinned PowerShell 7.6 and 7.7 Windows
+x64 archives from GitHub, verifies their SHA-256 hashes, and tests the staged
+module in a separate process for each host. Each test reports the version and
+path of System.Text.Json loaded by the client.
+
+```powershell
+.\build\Test-PowerShellCore.ps1
 
 powershell.exe `
     -NoLogo `
@@ -79,11 +95,11 @@ PowerShell 5.1. For example, `0.0.0-alpha.0.12` becomes
 The CI workflow runs for pull requests targeting `main` and pushes to `main`.
 It:
 
-- builds and tests on Windows and Linux;
+- builds and tests on .NET 10 and .NET 11 on Windows and Linux;
 - checks vulnerable and deprecated dependencies;
 - creates downloadable NuGet and PowerShell artifacts;
-- verifies that the NuGet package can be consumed by a clean project;
-- validates the PowerShell module under PowerShell 7 and 5.1; and
+- builds and runs a NuGet consumer on both runtimes on Windows;
+- validates the module in Windows PowerShell 5.1 and PowerShell 7.6 and 7.7; and
 - scans the repository with Gitleaks.
 
 CI artifacts are test packages only. Merging a pull request does not publish

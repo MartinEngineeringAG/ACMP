@@ -44,15 +44,7 @@ if (Test-Path -LiteralPath $testRoot) {
     Remove-Item -LiteralPath $testRoot -Recurse -Force
 }
 
-dotnet new console `
-    --name 'ACMP.PackageSmoke' `
-    --output $testRoot `
-    --framework 'net10.0' `
-    --no-restore `
-    --force
-if ($LASTEXITCODE -ne 0) {
-    throw "dotnet new failed with exit code $LASTEXITCODE."
-}
+$null = New-Item -ItemType Directory -Path $testRoot -Force
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [System.IO.Compression.ZipFile]::ExtractToDirectory(
@@ -74,19 +66,27 @@ if ($fileVersion.ProductVersion -notmatch "^$escapedPackageVersion(?:\+[0-9A-Za-
     throw "Product version '$($fileVersion.ProductVersion)' does not match package version '$version'."
 }
 
-dotnet add $projectPath package ACMP `
-    --version $Version `
-    --source $packageSource `
-    --no-restore
-if ($LASTEXITCODE -ne 0) {
-    throw "dotnet add package failed with exit code $LASTEXITCODE."
-}
+$frameworks = @('net10.0', 'net11.0')
+$project = @"
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFrameworks>$($frameworks -join ';')</TargetFrameworks>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ACMP" Version="[$version]" />
+  </ItemGroup>
+</Project>
+"@
+[System.IO.File]::WriteAllText($projectPath, $project)
 
 $program = @'
+using System;
+using System.Text.Json;
 using ACMP;
 
 using var client = new AcmpClient(new Uri("https://marketplace.example.com/SimpleAPI"));
-Console.WriteLine(client.BaseUri);
+Console.WriteLine(JsonSerializer.Serialize(client.BaseUri, AcmpClient.JsonSerializerOptions));
 '@
 [System.IO.File]::WriteAllText($programPath, $program, [System.Text.UTF8Encoding]::new($false))
 
@@ -105,6 +105,7 @@ $nugetConfig = @"
 
 dotnet restore $projectPath `
     --configfile $nugetConfigPath `
+    --packages (Join-Path $testRoot 'packages') `
     --nologo
 if ($LASTEXITCODE -ne 0) {
     throw "Package consumer restore failed with exit code $LASTEXITCODE."
@@ -116,4 +117,11 @@ dotnet build $projectPath `
     --nologo
 if ($LASTEXITCODE -ne 0) {
     throw "Package consumer build failed with exit code $LASTEXITCODE."
+}
+
+foreach ($framework in $frameworks) {
+    dotnet run --project $projectPath --framework $framework --configuration Release --no-build
+    if ($LASTEXITCODE -ne 0) {
+        throw "Package consumer failed on $framework (exit code $LASTEXITCODE)."
+    }
 }
