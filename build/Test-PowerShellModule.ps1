@@ -207,6 +207,16 @@ try {
         -Expected $declaredCmdlets `
         -Actual @($exportedCommands.Name)
 
+    # Exercise the client's JSON dependency in the host's assembly load context.
+    $options = [ACMP.AcmpClient]::JsonSerializerOptions
+    $jsonAssembly = $options.GetType().Assembly
+    $jsonVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($jsonAssembly.Location).ProductVersion
+    Write-Output "Loaded System.Text.Json $jsonVersion from $($jsonAssembly.Location)"
+    $json = [System.Text.Json.JsonSerializer]::Serialize('ACMP', [string], $options)
+    if ($json -cne '"ACMP"') {
+        throw "Unexpected serialization result in PowerShell $($PSVersionTable.PSVersion)."
+    }
+
     $reportColumn = [ACMP.Models.ReportColumn]::new()
     $reportColumn.CellIndex = 0
     $reportColumn.Name = 'Quantity'
